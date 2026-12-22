@@ -1,84 +1,100 @@
-/*
- * ============================================================
- * kinetic-home
- * Rail Temporary Stop Controller
- * ESP32 Dev Module / Arduino Framework
- * ============================================================
- *
- * [ Purpose ]
- *
- * 수평 레일을 따라 이동하는 모듈의 일시정지,
- * 이동 재개 및 이동 취소에 필요한 제어 정책을 담당한다.
- *
- * 일시정지 시 기존 목표 위치와 속도 제한을 보존하며,
- * 감속 이후 실제 정지 상태를 확인한다.
- *
- * 정지 상태에서는 위치 변화, 브레이크 접점,
- * 리미트 입력 및 유지 가능 시간을 지속적으로 감시한다.
- *
- * [ Control Policy ]
- *
- * PAUSE
- * - 기존 이동 목표를 보존한다.
- * - 현재 이동 속도를 기준으로 감속을 진행한다.
- * - 위치 센서를 통해 정지를 확인한다.
- * - 정지 확인 이후 PAUSED 상태로 전환한다.
- *
- * RESUME
- * - 현재 이동 요청에 대한 재개 명령을 확인한다.
- * - 위치, 센서 및 이동 가능 조건을 재검사한다.
- * - 현재 위치를 기준으로 남은 이동 경로를 재계산한다.
- * - 조건 충족 시에만 이동을 재개한다.
- *
- * STOP
- * - 기존 이동 요청을 취소한다.
- * - 일반 정지 절차에 따라 감속 및 정지 상태를 확인한다.
- * - 정지 확인 이후 브레이크 체결을 요청한다.
- * - 취소된 이동에 대해서는 DONE을 출력하지 않는다.
- *
- * [ AI Integration ]
- *
- * Vision과 VLM은 주변 환경 및 모듈의 상태에 따라
- * 일시정지를 요청할 수 있다.
- *
- * ESP32는 현장 센서와 현재 제어 상태를 우선 검사한다.
- * AI 응답 대기로 인해 제어 주기가 중단되지 않아야 한다.
- *
- * 장애물 소멸 또는 통신 복구만으로 이동을 재개하지 않는다.
- *
- * [ Communication ]
- *
- * Serial communication : 115200 baud
- *
- * MOVE <mm> [kg] : 목표 위치 이동
- * PAUSE          : 일시정지 요청
- * RESUME         : 기존 이동 재개 요청
- * STOP           : 이동 취소 및 체결 요청
- * STATUS         : 상태 및 센서 정보 조회
- * RESET          : 고장 원인 해소 확인 후 초기화
- *
- * [ Hardware and Safety ]
- *
- * 정지 및 양 끝 리미트의 NC 직렬 입력은 감시용으로 사용한다.
- * 접점 개방 또는 단선 감지 시 일반 이동 명령을 차단한다.
- *
- * 실제 비상정지는 독립된 하드웨어 보호회로에서 처리한다.
- * RESET 및 비상정지 복귀에 의해 자동 재출발하지 않는다.
- *
- * 브레이크 유지력, 감속거리, 위치 허용 오차,
- * 정지 확인 시간 및 최대 유지 시간은 실물 검증이 필요하다.
- *
- * [ Software Architecture ]
- *
- * 본 파일은 정지 정책과 상태 전이 판단을 담당한다.
- * 모터 STEP 출력 및 브레이크 GPIO 출력은
- * rail_motion.cpp에서 일관되게 관리한다.
- *
- * 별도의 setup()과 loop()를 정의하지 않는다.
- *
- * PlatformIO project : control/rail
- * Build              : pio run
- * Monitor            : pio device monitor --baud 115200
- *
- * Development Status : Experimental / Hardware Unverified
- */
+#include "rail_stop.hpp"
+#include "rail_motion.hpp"
+#include <Arduino.h>
+
+namespace RailStop {
+
+// 실험용 초기값. 실제 센서 잡음과 부하에 맞춰 보정한다.
+constexpr float STATIONARY_TOLERANCE_MM = 0.25f;
+constexpr uint32_t STATIONARY_MS = 150;
+constexpr uint32_t VERIFY_TIMEOUT_MS = 1000;
+constexpr uint32_t MAX_PAUSE_MS = 30000;
+
+static void requestStop(RailModule &rail) {
+  if (rail.state == Rail_Unlocking) {
+    // 해제 접점이 안정되더라도 첫 STEP을 내보내지 않는다.
+    rail.stop_on_unlock = true;
+    return;
+  }
+  if (rail.state != Rail_Moving) return;
+
+  // v² / 2a 만큼만 남겨 기존 STEP 계획의 감속 구간을 사용한다.
+  float speed = rail.velocity_mm_per_s;
+  float distance = speed * speed / (2.0f * ACCEL_MM_S2);
+  long braking_steps = max(1L, lroundf(distance * STEPS_PER_MM));
+  rail.total_steps = min(rail.total_steps, rail.steps + braking_steps);
+  RailMotion::enterState(rail, Rail_Decelerating);
+}
+
+void pause(RailModule &rail) {
+  if (!isfinite(rail.target_mm) ||
+      (rail.state != Rail_Unlocking && rail.state != Rail_Moving)) {
+    Serial.println("ERR no move to pause");
+    return;
+  }
+  requestStop(rail);
+  Serial.println("PAUSE requested");
+}
+
+void stop(RailModule &rail) {
+  // 감속 또는 정지 확인 중에도 취소가 우선이며, 타이머는 다시 시작하지 않는다.
+  rail.target_mm = NAN;
+  if (rail.state == Rail_Paused) RailMotion::enterState(rail, Rail_Locking);
+  else requestStop(rail);
+  Serial.println("STOP requested");
+}
+
+void beginVerification(RailModule &rail) {
+  rail.start_mm = rail.position_mm;
+  rail.stationary_mm = NAN;
+  rail.stationary_since_ms = rail.position_sample_ms;
+  RailMotion::enterState(rail, Rail_Verifying);
+}
+
+void update(RailModule &rail) {
+  uint32_t elapsed = millis() - rail.state_since_ms;
+  if (rail.state == Rail_Paused) {
+    if (fabsf(rail.position_mm - rail.stationary_mm) > TOLERANCE_MM) {
+      return RailMotion::fail(rail, "drift while paused");
+    }
+    if (elapsed >= MAX_PAUSE_MS) {
+      Serial.println("pause timeout");
+      stop(rail);
+    }
+    return;
+  }
+  if (rail.state != Rail_Verifying) return;
+  if (elapsed >= VERIFY_TIMEOUT_MS) return RailMotion::fail(rail, "stop timeout");
+  if (fabsf(rail.position_mm - rail.start_mm) > MAX_TRACKING_ERROR_MM) {
+    return RailMotion::fail(rail, "drift during stop");
+  }
+
+  // 마지막 STEP 이후에 취득한 위치부터 일정 시간 같은 범위에 머물러야 한다.
+  if (rail.position_sample_ms == rail.stationary_since_ms) return;
+  if (!isfinite(rail.stationary_mm) ||
+      fabsf(rail.position_mm - rail.stationary_mm) > STATIONARY_TOLERANCE_MM) {
+    rail.stationary_mm = rail.position_mm;
+    rail.stationary_since_ms = rail.position_sample_ms;
+    return;
+  }
+  if (rail.position_sample_ms - rail.stationary_since_ms < STATIONARY_MS) return;
+  RailMotion::enterState(rail, isfinite(rail.target_mm) ? Rail_Paused : Rail_Locking);
+}
+
+void resume(RailModule &rail) {
+  if (rail.state != Rail_Paused || !isfinite(rail.target_mm)) {
+    Serial.println("ERR no paused move");
+    return;
+  }
+  RailMotion::checkInputs(rail, true);
+  update(rail);
+  if (rail.state != Rail_Paused) return;
+  if (millis() - rail.brake_since_ms < BRAKE_STABLE_MS ||
+      rail.target_mm < 0 || rail.target_mm > TRAVEL_MM ||
+      !isfinite(rail.speed_limit) || rail.speed_limit <= 0 || rail.speed_limit > MAX_SPEED_MM_S) {
+    return RailMotion::fail(rail, "invalid resume conditions");
+  }
+  RailMotion::startMoving(rail);
+}
+
+}  // namespace RailStop
