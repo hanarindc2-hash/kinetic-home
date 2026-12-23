@@ -16,6 +16,8 @@
  */
 #include "rail_motion.hpp"
 #include "rail_stop.hpp"
+#include "../lock/lock_brake.hpp"
+#include "../lock/lock_control.hpp"
 #include <Arduino.h>
 #include <math.h>
 #include <stdlib.h>
@@ -24,9 +26,6 @@
 constexpr uint8_t PIN_STEP = 18;
 constexpr uint8_t PIN_DIR = 19;       // HIGH = 위치 증가
 constexpr uint8_t PIN_ENABLE_N = 23;
-constexpr uint8_t PIN_RELEASE = 25;   // HIGH = 브레이크 해제 요청
-constexpr uint8_t PIN_LOCKED = 26;    // 체결 시 GND
-constexpr uint8_t PIN_RELEASED = 27;  // 해제 시 GND
 constexpr uint8_t PIN_STOP = 32;      // 정상 LOW, 정지 또는 단선 HIGH
 constexpr uint8_t PIN_POSITION = 34;  // ADC1, 절대 위치 센서 + 외부 풀다운
 
@@ -64,8 +63,7 @@ void enterState(RailModule &rail, RailState state) {
     rail.stop_on_unlock = false;
     digitalWrite(PIN_ENABLE_N, LOW);
   }
-  bool release = stepping || state == Rail_Unlocking || state == Rail_Verifying || state == Rail_Paused;
-  digitalWrite(PIN_RELEASE, release ? HIGH : LOW);
+  RailBrake::setRelease(LockControl::requestRelease(state));
   // 정상 정지 시 체결 확인까지 모터의 유지 토크를 사용한다.
   if (state == Rail_Locked || state == Rail_Fault) digitalWrite(PIN_ENABLE_N, HIGH);
   Serial.println(STATE_NAMES[state]);
@@ -132,37 +130,24 @@ void checkInputs(RailModule &rail, bool force_sample) {
     rail.position_sample_ms = now;
     rail.position_mm = readPosition(rail);
   }
-  bool locked = digitalRead(PIN_LOCKED) == LOW;
-  bool released = digitalRead(PIN_RELEASED) == LOW;
-  if (locked != rail.brake_locked || released != rail.brake_released) {
-    rail.brake_since_ms = now;
-    rail.brake_locked = locked;
-    rail.brake_released = released;
-  }
+  RailBrake::sample(rail, now);
   if (rail.state == Rail_Fault) return;
   if (digitalRead(PIN_STOP) == HIGH) return fail(rail, "stop or limit open");
   if (!isfinite(rail.position_mm)) return fail(rail, "invalid position");
-  if (locked && released) return fail(rail, "conflicting brake contacts");
-  if (!released && (rail.state == Rail_Moving || rail.state == Rail_Decelerating ||
-                    rail.state == Rail_Verifying || rail.state == Rail_Paused)) {
-    fail(rail, "brake release lost");
-  }
+  if (const char *reason = LockControl::fault(rail, now)) fail(rail, reason);
 }
 
 void update(RailModule &rail) {
   checkInputs(rail);
   uint32_t now = millis();
   uint32_t elapsed = now - rail.state_since_ms;
-  bool stable = now - rail.brake_since_ms >= BRAKE_STABLE_MS;
   switch (rail.state) {
     case Rail_Locked:
-      if (!rail.brake_locked) fail(rail, "lock lost");
       break;
     case Rail_Unlocking:
-      if (elapsed >= BRAKE_TIMEOUT_MS) fail(rail, "unlock timeout");
-      else if (fabsf(rail.position_mm - rail.start_mm) > MAX_TRACKING_ERROR_MM) {
+      if (fabsf(rail.position_mm - rail.start_mm) > MAX_TRACKING_ERROR_MM) {
         fail(rail, "drift during unlock");
-      } else if (rail.brake_released && stable) {
+      } else if (LockControl::confirmed(rail, now)) {
         if (rail.stop_on_unlock) RailStop::beginVerification(rail);
         else startMoving(rail);
       }
@@ -177,8 +162,7 @@ void update(RailModule &rail) {
       RailStop::update(rail);
       break;
     case Rail_Locking:
-      if (elapsed >= BRAKE_TIMEOUT_MS) return fail(rail, "lock timeout");
-      if (rail.brake_locked && stable && elapsed >= BRAKE_STABLE_MS) {
+      if (LockControl::confirmed(rail, now)) {
         bool finishing = isfinite(rail.target_mm);
         if (finishing && fabsf(rail.position_mm - rail.target_mm) >= TOLERANCE_MM) {
           return fail(rail, "target not reached");
@@ -267,13 +251,10 @@ void readCommand(RailModule &rail) {
 void init(RailModule &rail) {
   pinMode(PIN_ENABLE_N, OUTPUT);
   digitalWrite(PIN_ENABLE_N, HIGH);
-  pinMode(PIN_RELEASE, OUTPUT);
-  digitalWrite(PIN_RELEASE, LOW);
+  RailBrake::init();
   pinMode(PIN_STEP, OUTPUT);
   digitalWrite(PIN_STEP, LOW);
   pinMode(PIN_DIR, OUTPUT);
-  pinMode(PIN_LOCKED, INPUT_PULLUP);
-  pinMode(PIN_RELEASED, INPUT_PULLUP);
   pinMode(PIN_STOP, INPUT_PULLUP);
   analogReadResolution(12);
   rail.position_mm = readPosition(rail);

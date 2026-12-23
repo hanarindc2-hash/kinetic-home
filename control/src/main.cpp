@@ -1,33 +1,15 @@
 #include <Arduino.h>
-
-#include "rail_types.hpp"
-#include "rail_config.hpp"
-
-#include "rail_motion.hpp"
-#include "rail_stop.hpp"
-#include "rail_brake.hpp"
-#include "rail_sensor.hpp"
+#include "rail/rail_motion.hpp"
 
 RailModule rail;
 
 void setup() {
-
-    Serial.begin(115200);
-
-    RailSensor::init();
-    RailBrake::init();
-    RailMotion::init();
-
+  Serial.begin(115200);
+  RailMotion::init(rail);
 }
 
 void loop() {
-
-    RailSensor::update(rail);
-
-    RailStop::update(rail);
-
-    RailMotion::update(rail);
-
-    RailBrake::update(rail);
-
+  // update에서 접점과 정지 입력을 확인한 뒤 명령을 한 글자씩 처리한다.
+  RailMotion::update(rail);
+  RailMotion::readCommand(rail);
 }
