@@ -1,0 +1,47 @@
+{
+  "mode": "train",
+  "utc": "20261216T062503_315535Z",
+  "commit": "e8296eb423e20dfcf5f4022ea5bcad563851f775",
+  "weights": "/home/erencha/kinetic-home/ai/models/yolo26n.pt",
+  "sha256": "9b09cc8bf347f0fc8a5f7657480587f25db09b34bf33b0652110fb03a8ad4fef",
+  "python": "3.11.17",
+  "ultralytics": "8.4.226",
+  "torch": "2.11.0+cu130",
+  "device": "NVIDIA GeForce RTX 3060 Ti",
+  "settings": {
+    "data": "/home/erencha/kinetic-home/ai/experiments/vision/oi3_smoke_20261216T062503_315535Z/dataset.yaml",
+    "imgsz": 320,
+    "epochs": 1,
+    "batch": 4,
+    "device": 0,
+    "workers": 2,
+    "seed": 42,
+    "optimizer": "auto",
+    "close_mosaic": 0,
+    "project": "/home/erencha/kinetic-home/ai/experiments/vision",
+    "name": "oi3_smoke_20261216T062503_315535Z",
+    "exist_ok": true
+  },
+  "data": {
+    "train": {
+      "images": 300,
+      "boxes": 430,
+      "missing_verified": 0,
+      "per_class": {
+        "bag": 154,
+        "glasses": 138,
+        "watch": 138
+      }
+    },
+    "val": {
+      "images": 60,
+      "boxes": 67,
+      "missing_verified": 0,
+      "per_class": {
+        "glasses": 21,
+        "watch": 21,
+        "bag": 25
+      }
+    }
+  }
+}

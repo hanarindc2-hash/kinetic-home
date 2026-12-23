@@ -1,0 +1,27 @@
+{
+  "mode": "predict",
+  "utc": "20261216T031234_012569Z",
+  "commit": "e5e045027847025f3665a88a59180711c075848b",
+  "weights": "/home/erencha/kinetic-home/ai/models/yolo26n.pt",
+  "sha256": "9b09cc8bf347f0fc8a5f7657480587f25db09b34bf33b0652110fb03a8ad4fef",
+  "python": "3.11.17",
+  "ultralytics": "8.4.226",
+  "torch": "2.11.0+cu130",
+  "device": "NVIDIA GeForce RTX 3060 Ti",
+  "settings": {
+    "source": "/home/erencha/kinetic-home/ai/datasets/vision/external/homeobject-3k/images/val",
+    "imgsz": 640,
+    "batch": 1,
+    "device": 0,
+    "conf": 0.25,
+    "save": true,
+    "save_txt": true,
+    "save_conf": true,
+    "project": "/home/erencha/kinetic-home/ai/experiments/vision",
+    "name": "predict_homeobjects_20261216T031234_012569Z",
+    "exist_ok": true
+  },
+  "data": {
+    "input_images": 403
+  }
+}

@@ -1,0 +1,9 @@
+path: /home/erencha/kinetic-home/ai/datasets/vision/custom/kinetic-home
+train: images/train
+val: images/val
+test: images/test
+nc: 3
+names:
+  0: bag
+  1: watch
+  2: glasses

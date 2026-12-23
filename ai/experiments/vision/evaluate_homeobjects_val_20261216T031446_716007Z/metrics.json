@@ -1,0 +1,26 @@
+{
+  "precision": 0.7698858467268545,
+  "recall": 0.6082628386193375,
+  "map50": 0.7456280038206863,
+  "map75": 0.5918984648758361,
+  "map50_95": 0.5308834999671659,
+  "speed": {
+    "preprocess_ms": 0.36255446894095217,
+    "inference_ms": 3.2402124243004713,
+    "postprocess_ms": 0.7253788907862865,
+    "total_latency_ms": 4.3281457840277096,
+    "estimated_fps": 231.04582190607604
+  },
+  "dataset": "homeobjects",
+  "split": "val",
+  "images": 403,
+  "objects": {
+    "chair": 431,
+    "couch": 353,
+    "potted plant": 803,
+    "bed": 26,
+    "tv": 58,
+    "laptop": 6
+  },
+  "scope": "mapped subset, all validation images"
+}

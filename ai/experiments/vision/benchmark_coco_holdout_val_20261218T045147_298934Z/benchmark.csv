@@ -1,0 +1,2 @@
+dataset,split,scope,model,Precision,Recall,mAP50,mAP50-95,latency_ms,size_mib,FPS,total_latency_ms,estimated_pipeline_fps
+coco_holdout,val,local disjoint subsets of COCO val2017; non-crowd YOLO boxes,/home/erencha/kinetic-home/ai/models/yolo26n.pt,0.6688338577599998,0.5131483425741898,0.5645468098410958,0.40474330833886724,1.7970564442548493,5.29,556.4655485346486,2.702814448740355,369.9847025999322
